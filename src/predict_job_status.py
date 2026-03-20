@@ -10,23 +10,54 @@ import os
 class JobStatusPredictor:
     """Class to make job status predictions"""
     
-    def __init__(self):
-        """Load the trained model and mappings"""
-        models_dir = '/Users/siddharthajith/Documents/JobScope/models'
-        
-        # Load model
+    def __init__(self, models_dir=None, data_path=None, allow_missing=False):
+        """Load the trained model and mappings.
+
+        Args:
+            models_dir (str): directory containing model and mapping files. Defaults to './models'.
+            data_path (str): path to preprocessed CSV. Defaults to './data/preprocessed_job_data.csv'.
+            allow_missing (bool): if True, don't raise when model/mapping files are missing; create safe fallbacks.
+        """
+        # Use repository-relative defaults so the class works when run from project root
+        if models_dir is None:
+            models_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'models'))
+        if data_path is None:
+            data_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data', 'preprocessed_job_data.csv'))
+
+        self.model = None
+        self.status_mapping = None
+        self.df = None
+
+        # Try to load the model and mappings; allow graceful failure if files are missing and allow_missing is True
         model_path = os.path.join(models_dir, 'job_status_predictor.pkl')
-        with open(model_path, 'rb') as f:
-            self.model = pickle.load(f)
-        
-        # Load status mapping
         mapping_path = os.path.join(models_dir, 'status_mapping.pkl')
-        with open(mapping_path, 'rb') as f:
-            self.status_mapping = pickle.load(f)
-        
-        # Load original data to get encoding mappings
-        data_path = '/Users/siddharthajith/Documents/JobScope/data/preprocessed_job_data.csv'
-        self.df = pd.read_csv(data_path)
+
+        try:
+            with open(model_path, 'rb') as f:
+                self.model = pickle.load(f)
+        except Exception as e:
+            if not allow_missing:
+                raise
+            else:
+                print(f"Warning: could not load model at {model_path}: {e}")
+
+        try:
+            with open(mapping_path, 'rb') as f:
+                self.status_mapping = pickle.load(f)
+        except Exception as e:
+            if not allow_missing:
+                raise
+            else:
+                print(f"Warning: could not load status mapping at {mapping_path}: {e}")
+
+        # Load original data to get encoding mappings when available
+        try:
+            self.df = pd.read_csv(data_path)
+        except Exception as e:
+            if not allow_missing:
+                raise
+            else:
+                print(f"Warning: could not load data at {data_path}: {e}")
         
         # Create reverse mappings
         self._create_mappings()
@@ -37,18 +68,27 @@ class JobStatusPredictor:
     def _create_mappings(self):
         """Create mappings from text to encoded values"""
         # Job Title mapping
-        job_title_map = self.df[['Job Title', 'Job Title_Encoded']].drop_duplicates()
-        self.job_title_to_encoded = dict(zip(job_title_map['Job Title'], job_title_map['Job Title_Encoded']))
+        if self.df is None:
+            self.job_title_to_encoded = {}
+        else:
+            job_title_map = self.df[['Job Title', 'Job Title_Encoded']].drop_duplicates()
+            self.job_title_to_encoded = dict(zip(job_title_map['Job Title'], job_title_map['Job Title_Encoded']))
         
         # Required Education mapping
-        education_map = self.df[['Required Education', 'Required Education_Encoded']].drop_duplicates()
-        self.education_to_encoded = dict(zip(education_map['Required Education'], education_map['Required Education_Encoded']))
+        if self.df is None:
+            self.education_to_encoded = {}
+        else:
+            education_map = self.df[['Required Education', 'Required Education_Encoded']].drop_duplicates()
+            self.education_to_encoded = dict(zip(education_map['Required Education'], education_map['Required Education_Encoded']))
         
         # Job Status mapping (for decoding predictions)
-        self.status_encoded_to_text = dict(zip(
-            self.status_mapping['Job Status_Encoded'], 
-            self.status_mapping['Job Status']
-        ))
+        if self.status_mapping is None:
+            self.status_encoded_to_text = {}
+        else:
+            self.status_encoded_to_text = dict(zip(
+                self.status_mapping['Job Status_Encoded'], 
+                self.status_mapping['Job Status']
+            ))
     
     def predict(self, job_title, education, experience_years):
         """
