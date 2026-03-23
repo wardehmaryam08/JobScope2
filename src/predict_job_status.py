@@ -3,7 +3,10 @@ Job Status Prediction Script
 Use the trained model to predict job status for new data
 """
 
-import pandas as pd
+try:
+    import pandas as pd
+except Exception:
+    pd = None
 import pickle
 import os
 
